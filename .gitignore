@@ -1,7 +1,6 @@
-# Ignoriraj objektne i privremene datoteke
-*.o
-*~
-# Ignoriraj radne i privremene direktorije
+__pycache__
 WORK
+work
+LOCAL
 tmp
-
+*~
