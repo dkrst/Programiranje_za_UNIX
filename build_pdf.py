@@ -28,6 +28,12 @@ CHAPTERS = [
     ("P09-Socketi",                       None),
 ]
 
+# Prednje stranice (naslovnica dizajnera + impressum). Traže se u korijenu repoa;
+# ako postoje, dodaju se na početak PDF-a, a pandoc tada NE generira svoju
+# naslovnu stranu (naslovna strana je u impressum paketu). Mogu se zadati i
+# kao dodatni argumenti: python3 build_pdf.py <repo> naslovnica.pdf impressum.pdf
+FRONT_PDFS = ["naslovnica.pdf", "impressum.pdf"]
+
 BUILD_DIR = Path("./skripta_pdf_build")
 OUTPUT_PDF = Path("./programiranje_za_unix.pdf")
 
@@ -287,12 +293,18 @@ def process_preface(repo_root):
     return preface_latex + text + "\n\n" + r"\mainmatter" + "\n"
 
 
-def build(repo_root):
+def build(repo_root, front_pdfs=None):
     repo_root = Path(repo_root).resolve()
     if not repo_root.is_dir():
         sys.exit(f"GREŠKA: Repo direktorij '{repo_root}' ne postoji.")
 
     print(f"Repo: {repo_root}")
+
+    if front_pdfs is None:
+        front_pdfs = [repo_root / f for f in FRONT_PDFS]
+    front_pdfs = [Path(f) for f in front_pdfs if Path(f).exists()]
+    if front_pdfs:
+        print("  Prednje stranice: " + ", ".join(f.name for f in front_pdfs))
 
     BUILD_DIR.mkdir(exist_ok=True)
 
@@ -308,7 +320,18 @@ def build(repo_root):
             shutil.copytree(src_slike, dst_slike)
             print(f"  Kopirao {chapter_dir}/slike -> {slike_prefix}/")
 
-    parts = [YAML_HEADER]
+    yaml_header = YAML_HEADER
+    if front_pdfs:
+        # ukloni naslovnu stranu pandoca; metapodaci PDF-a kroz hypersetup
+        yaml_header = re.sub(r'^(title|author|date):.*\n', "", yaml_header, flags=re.MULTILINE)
+        yaml_header = yaml_header.replace(
+            "header-includes:\n",
+            "header-includes:\n"
+            "  - \\usepackage{hyperref}\n"
+            "  - \\hypersetup{pdftitle={Programiranje za UNIX}, pdfauthor={Damir Krstinić, Maja Braović}}\n",
+        )
+
+    parts = [yaml_header]
 
     preface = process_preface(repo_root)
     if preface:
@@ -345,10 +368,21 @@ def build(repo_root):
         print(result.stderr[-2000:])
         sys.exit(1)
 
+    if front_pdfs:
+        from pypdf import PdfReader, PdfWriter
+        writer = PdfWriter()
+        for f in list(front_pdfs) + [OUTPUT_PDF.resolve()]:
+            for page in PdfReader(str(f)).pages:
+                writer.add_page(page)
+        with open(OUTPUT_PDF.resolve(), "wb") as fh:
+            writer.write(fh)
+        print(f"  Dodane prednje stranice ({sum(len(PdfReader(str(f)).pages) for f in front_pdfs)}).")
+
     print(f"\n✓ PDF kreiran: {OUTPUT_PDF.resolve()}")
     print(f"  Veličina: {OUTPUT_PDF.stat().st_size:,} bajtova")
 
 
 if __name__ == "__main__":
     repo = sys.argv[1] if len(sys.argv) > 1 else "./Programiranje_za_UNIX"
-    build(repo)
+    front = sys.argv[2:] if len(sys.argv) > 2 else None
+    build(repo, front)
